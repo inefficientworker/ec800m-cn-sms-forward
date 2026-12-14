@@ -1,0 +1,17 @@
+# Files and directories excluded when syncing workspace to /usr
+.git/
+.vscode/
+__pycache__/
+.venv/
+venv/
+node_modules/
+*.pyc
+*.pyo
+.DS_Store
+quecpython.json
+.gitignore
+.quecpythonignore
+secrets.example.py
+/smsback
+Makefile
+README.md

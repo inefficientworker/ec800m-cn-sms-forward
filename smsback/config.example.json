@@ -1,0 +1,22 @@
+{
+  "log": {
+    "level": "info",
+    "output": ""
+  },
+  "database": "data/sms.db",
+  "http": {
+    "listen": ":8080",
+    "username": "admin",
+    "password": "change-me-web-password"
+  },
+  "mqtt": {
+    "listen": ":1883",
+    "username": "",
+    "password": "",
+
+    "certFile": "",
+    "keyFile": ""
+  },
+  "password": "replace-with-at-least-32-chars-random-secret",
+  "replayWindowSeconds": 120
+}

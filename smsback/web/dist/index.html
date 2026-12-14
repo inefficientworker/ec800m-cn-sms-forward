@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const saved = localStorage.getItem('color-scheme');
+      if (saved === 'light' || saved === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <title>EC800M SMS Gateway</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            <path d="M8 10h8M8 14h5"/>
+          </svg>
+          <div>
+            <h1 class="brand-title">EC800M SMS</h1>
+            <span class="brand-sub">加密短信网关</span>
+          </div>
+        </div>
+        <div id="device-status" class="status-pill is-offline" title="等待设备状态...">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="device-status-text">设备离线</span>
+        </div>
+      </div>
+
+      <nav class="view-tabs" role="tablist" aria-label="视图切换">
+        <button id="tab-messages" type="button" role="tab" aria-selected="true" aria-controls="view-messages" class="tab-btn is-active">
+          全部消息
+        </button>
+        <button id="tab-conversations" type="button" role="tab" aria-selected="false" aria-controls="view-conversations" class="tab-btn">
+          联系人会话
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <button id="btn-compose" type="button" class="btn btn-primary" title="新建短信 (快捷键 N)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>发短信</span>
+        </button>
+        <button id="btn-theme" type="button" class="btn btn-icon" aria-label="切换深浅色主题" title="切换深浅色主题">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="stats-strip" aria-label="短信统计">
+      <div class="stat-card">
+        <span class="stat-label">总短信</span>
+        <strong id="stat-total" class="stat-value">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">收到</span>
+        <strong id="stat-received" class="stat-value stat-rx">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">发出</span>
+        <strong id="stat-sent" class="stat-value stat-tx">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">联系人</span>
+        <strong id="stat-peers" class="stat-value">0</strong>
+      </div>
+    </section>
+
+    <main class="main-content">
+      <!-- View 1: All Messages -->
+      <section id="view-messages" role="tabpanel" aria-labelledby="tab-messages" class="view-panel">
+        <div class="toolbar">
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+            </svg>
+            <input id="search-input" type="search" placeholder="搜索内容或号码（支持多词、&quot;精确短语&quot;、-排除词）  快捷键 /" autocomplete="off">
+          </div>
+
+          <div class="segmented" role="group" aria-label="方向筛选">
+            <button type="button" class="seg-btn is-active" data-dir="all">全部</button>
+            <button type="button" class="seg-btn" data-dir="receive">收件</button>
+            <button type="button" class="seg-btn" data-dir="send">发件</button>
+          </div>
+
+          <div class="segmented" role="group" aria-label="快捷时间范围">
+            <button type="button" class="seg-btn is-active" data-range="all">全部时间</button>
+            <button type="button" class="seg-btn" data-range="today">今天</button>
+            <button type="button" class="seg-btn" data-range="7d">近 7 天</button>
+            <button type="button" class="seg-btn" data-range="30d">近 30 天</button>
+          </div>
+
+          <div class="toolbar-actions">
+            <button id="btn-advanced" type="button" class="btn btn-secondary" aria-expanded="false" aria-controls="advanced-panel">
+              高级筛选
+            </button>
+            <button id="btn-export-trigger" type="button" class="btn btn-secondary" popovertarget="export-menu">
+              导出
+            </button>
+            <div id="export-menu" popover class="popover-menu" role="menu">
+              <button type="button" class="menu-item" role="menuitem" data-export="csv">导出为 CSV (Excel 兼容)</button>
+              <button type="button" class="menu-item" role="menuitem" data-export="json">导出为 JSON</button>
+            </div>
+            <button id="btn-refresh" type="button" class="btn btn-icon" title="刷新列表" aria-label="刷新列表">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <form id="advanced-panel" class="advanced-panel" hidden>
+          <div class="adv-grid">
+            <label class="field">
+              <span>对方号码 / 发件人</span>
+              <input id="filter-peer" type="text" placeholder="如 10086、1069 或 +86...">
+            </label>
+            <label class="field field-checkbox">
+              <input id="filter-peer-exact" type="checkbox">
+              <span>精确匹配号码</span>
+            </label>
+            <label class="field">
+              <span>搜索范围</span>
+              <select id="filter-scope">
+                <option value="all">正文 + 号码</option>
+                <option value="content">仅短信正文</option>
+                <option value="peer">仅对方号码</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>排除关键词</span>
+              <input id="filter-exclude" type="text" placeholder="多个词用空格分隔">
+            </label>
+            <label class="field">
+              <span>起始时间</span>
+              <input id="filter-from" type="datetime-local">
+            </label>
+            <label class="field">
+              <span>截止时间</span>
+              <input id="filter-to" type="datetime-local">
+            </label>
+          </div>
+          <div class="adv-actions">
+            <button type="button" id="btn-reset-filters" class="btn btn-ghost">重置全部筛选</button>
+            <button type="submit" class="btn btn-primary">应用筛选</button>
+          </div>
+        </form>
+
+        <div id="active-chips" class="chips-row" hidden></div>
+
+        <div id="bulk-bar" class="bulk-bar" hidden>
+          <span id="bulk-count">已选 0 条</span>
+          <div class="bulk-actions">
+            <button id="btn-select-page" type="button" class="btn btn-ghost btn-sm">全选当前页</button>
+            <button id="btn-clear-selection" type="button" class="btn btn-ghost btn-sm">取消选择</button>
+            <button id="btn-bulk-delete" type="button" class="btn btn-danger btn-sm">批量删除</button>
+          </div>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="sms-table-caption" class="table-wrapper">
+          <table id="sms-table" class="sms-table">
+            <caption id="sms-table-caption" class="sr-only">短信消息列表</caption>
+            <thead>
+              <tr>
+                <th scope="col" class="col-check">
+                  <input id="check-all" type="checkbox" aria-label="全选当前页短信">
+                </th>
+                <th scope="col" class="col-dir">方向</th>
+                <th scope="col" class="col-peer" data-sort="peer">
+                  <button type="button" class="sort-btn" data-sort-col="peer" aria-description="可排序">
+                    <span>对方号码</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" class="col-content">短信内容</th>
+                <th scope="col" class="col-time" data-sort="time" aria-sort="descending">
+                  <button type="button" class="sort-btn" data-sort-col="time" aria-description="可排序">
+                    <span>时间</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" class="col-len" data-sort="length">
+                  <button type="button" class="sort-btn" data-sort-col="length" aria-description="可排序">
+                    <span>字数</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" class="col-id" data-sort="id">
+                  <button type="button" class="sort-btn" data-sort-col="id" aria-description="可排序">
+                    <span>ID</span>
+                    <span class="sort-indicator" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" class="col-ops">操作</th>
+              </tr>
+            </thead>
+            <tbody id="sms-tbody"></tbody>
+          </table>
+          <div id="messages-empty" class="empty-state" hidden>
+            <p class="empty-title">暂无匹配的短信</p>
+            <p class="empty-sub">尝试调整筛选条件，或等待 EC800M 设备转发新短信。</p>
+          </div>
+        </div>
+
+        <footer class="pagination-bar">
+          <div class="pagination-info">
+            <span id="page-summary">共 0 条</span>
+            <label class="page-size-label">
+              每页
+              <select id="page-size">
+                <option value="20">20</option>
+                <option value="50" selected>50</option>
+                <option value="100">100</option>
+              </select>
+              条
+            </label>
+          </div>
+          <div class="pagination-controls">
+            <button id="btn-prev-page" type="button" class="btn btn-secondary btn-sm">上一页</button>
+            <span id="page-indicator" class="page-indicator">1 / 1</span>
+            <button id="btn-next-page" type="button" class="btn btn-secondary btn-sm">下一页</button>
+          </div>
+        </footer>
+      </section>
+
+      <!-- View 2: Conversations Split View -->
+      <section id="view-conversations" role="tabpanel" aria-labelledby="tab-conversations" class="view-panel conv-layout" hidden>
+        <aside class="conv-sidebar" aria-label="联系人会话列表">
+          <div class="conv-sidebar-head">
+            <input id="conv-search" type="search" placeholder="筛选联系人或短信内容..." autocomplete="off">
+            <select id="conv-dir" aria-label="按方向筛选会话">
+              <option value="all">全部方向</option>
+              <option value="receive">含收件</option>
+              <option value="send">含发件</option>
+            </select>
+          </div>
+          <ul id="conv-list" class="conv-list"></ul>
+          <div id="conv-empty" class="empty-state" hidden>
+            <p class="empty-title">暂无会话</p>
+          </div>
+        </aside>
+
+        <div class="conv-thread" id="conv-thread">
+          <div id="conv-placeholder" class="empty-state">
+            <p class="empty-title">选择一个联系人查看完整对话</p>
+            <p class="empty-sub">可直接查看历史收发记录并快速回复短信。</p>
+          </div>
+
+          <div id="conv-active" class="conv-active" hidden>
+            <header class="thread-header">
+              <button id="btn-conv-back" type="button" class="btn btn-ghost btn-sm mobile-only">← 返回</button>
+              <div class="thread-peer-info">
+                <h2 id="thread-peer-title" class="thread-peer-title"></h2>
+                <span id="thread-peer-meta" class="thread-peer-meta"></span>
+              </div>
+              <button id="btn-thread-filter" type="button" class="btn btn-secondary btn-sm">在全部消息中筛选</button>
+            </header>
+
+            <div id="thread-messages" class="thread-messages"></div>
+
+            <div id="thread-pagination" class="thread-pagination" hidden>
+              <div class="pagination-info">
+                <span id="thread-page-summary">共 0 条</span>
+                <label class="page-size-label">
+                  每页
+                  <select id="thread-page-size">
+                    <option value="20">20</option>
+                    <option value="50" selected>50</option>
+                    <option value="100">100</option>
+                  </select>
+                  条
+                </label>
+              </div>
+              <div class="pagination-controls">
+                <button id="btn-thread-older" type="button" class="btn btn-secondary btn-sm">更早一页</button>
+                <span id="thread-page-indicator" class="page-indicator">1 / 1</span>
+                <button id="btn-thread-newer" type="button" class="btn btn-secondary btn-sm">更新一页</button>
+              </div>
+            </div>
+
+            <form id="thread-composer" class="thread-composer">
+              <textarea id="thread-input" rows="2" placeholder="输入回复内容... (Ctrl+Enter 发送)"></textarea>
+              <div class="composer-footer">
+                <span id="thread-char-count" class="char-count">0 字 · 1 条 (GSM)</span>
+                <button id="btn-thread-send" type="submit" class="btn btn-primary">发送回复</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Compose New SMS -->
+  <dialog id="dialog-compose" closedby="any" aria-labelledby="compose-title" class="modal">
+    <div class="modal-header">
+      <h1 id="compose-title">发送短信</h1>
+      <button type="button" class="btn btn-icon" data-close-dialog="dialog-compose" aria-label="关闭">✕</button>
+    </div>
+    <form id="form-compose" class="modal-body">
+      <label class="field">
+        <span>收件人号码</span>
+        <input id="compose-peer" type="tel" required placeholder="如 13800138000、+8613800138000 或 10086" autofocus>
+      </label>
+      <label class="field">
+        <span>短信内容</span>
+        <textarea id="compose-content" rows="4" required placeholder="输入要发送的短信内容..."></textarea>
+      </label>
+      <div class="composer-meta">
+        <span id="compose-char-count" class="char-count">0 字 · 1 条</span>
+        <span id="compose-hint" class="muted">将经双向加密 MQTT 下发至 EC800M 发送</span>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="dialog-compose">取消</button>
+        <button id="btn-compose-submit" type="submit" class="btn btn-primary">发送</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal: SMS Detail -->
+  <dialog id="dialog-detail" closedby="any" aria-labelledby="detail-title" class="modal">
+    <div class="modal-header">
+      <h1 id="detail-title">短信详情</h1>
+      <button type="button" class="btn btn-icon" data-close-dialog="dialog-detail" aria-label="关闭">✕</button>
+    </div>
+    <div class="modal-body">
+      <dl class="detail-meta">
+        <div><dt>方向</dt><dd id="detail-dir"></dd></div>
+        <div><dt>号码</dt><dd id="detail-peer" class="mono"></dd></div>
+        <div><dt>时间</dt><dd id="detail-time"></dd></div>
+        <div><dt>记录 ID</dt><dd id="detail-id" class="mono"></dd></div>
+      </dl>
+      <div id="detail-content" class="detail-content"></div>
+      <div class="modal-footer">
+        <button id="btn-detail-delete" type="button" class="btn btn-danger">删除</button>
+        <div class="spacer"></div>
+        <button id="btn-detail-copy" type="button" class="btn btn-secondary">复制全文</button>
+        <button id="btn-detail-reply" type="button" class="btn btn-primary">回复</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal: Confirm Delete -->
+  <dialog id="dialog-confirm" closedby="any" aria-labelledby="confirm-title" class="modal modal-sm">
+    <div class="modal-header">
+      <h1 id="confirm-title">确认删除</h1>
+    </div>
+    <form method="dialog" class="modal-body">
+      <p id="confirm-message" class="confirm-text">确定要删除选中的短信吗？此操作不可撤销。</p>
+      <div class="modal-footer">
+        <button value="cancel" class="btn btn-secondary" autofocus>取消</button>
+        <button value="confirm" class="btn btn-danger">确认删除</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
+  <div id="sr-status" role="status" class="sr-only"></div>
+</body>
+</html>
