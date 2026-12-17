@@ -63,7 +63,7 @@ type MqttServer struct {
 	reqSeq    atomic.Uint64
 
 	clientMu        sync.RWMutex
-	connectedClient map[string]struct{}
+	connectedClient map[string]*mqtt.Client
 	lastSeen        int64
 
 	mqtt.HookBase
@@ -81,7 +81,7 @@ func New(dataStore *datastore.DataStore, logger *slog.Logger, secret string, rep
 		pending:         make(chan inboundEvent, 128),
 		crypto:          box,
 		callbacks:       callbacks,
-		connectedClient: make(map[string]struct{}),
+		connectedClient: make(map[string]*mqtt.Client),
 	}
 	s.Log = logger
 	s.reqSeq.Store(uint64(time.Now().UnixMilli()) << 12)
@@ -139,7 +139,7 @@ func (m *MqttServer) OnConnect(client *mqtt.Client, pk packets.Packet) error {
 		return nil
 	}
 	m.clientMu.Lock()
-	m.connectedClient[client.ID] = struct{}{}
+	m.connectedClient[client.ID] = client
 	m.lastSeen = time.Now().UTC().Unix()
 	m.clientMu.Unlock()
 	m.Log.Info("mqtt device connected", "client_id", client.ID)
@@ -152,9 +152,17 @@ func (m *MqttServer) OnDisconnect(client *mqtt.Client, err error, expire bool) {
 		return
 	}
 	m.clientMu.Lock()
-	delete(m.connectedClient, client.ID)
+	stale := true
+	if cur, ok := m.connectedClient[client.ID]; ok && cur == client {
+		delete(m.connectedClient, client.ID)
+		stale = false
+	}
 	m.lastSeen = time.Now().UTC().Unix()
 	m.clientMu.Unlock()
+	if stale {
+		m.Log.Info("mqtt stale device disconnected", "client_id", client.ID, "err", err)
+		return
+	}
 	m.Log.Info("mqtt device disconnected", "client_id", client.ID, "err", err)
 	m.emitDeviceStatus()
 }
