@@ -1,6 +1,7 @@
 import queue
 import sys
 
+import dataCall
 import log
 import sms
 import utime
@@ -635,8 +636,47 @@ def connect_and_subscribe(client):
     return True, "ok"
 
 
+def disable_cellular_data():
+    """Disable QuecPython auto-dial / auto-reconnect to avoid roaming data charges.
+
+    SMS on EC800M-CN uses 4G NAS/SGs signaling and does not require an active dataCall PDP.
+    """
+
+    need_cfg = True
+    try:
+        import ujson
+        with open("/usr/datacall_config.json", "r") as f:
+            cfg = ujson.loads(f.read())
+        p1 = cfg.get("1", {}) if isinstance(cfg, dict) else {}
+        if p1.get("autoActivate") == 0 and p1.get("autoConnect") == 0:
+            need_cfg = False
+    except Exception:
+        pass
+
+    try:
+        if need_cfg:
+            dataCall.setAutoActivate(1, 0)
+            dataCall.setAutoConnect(1, 0)
+            app_log.info("persisted dataCall autoActivate=0 autoConnect=0 for profile 1")
+
+        info = dataCall.getInfo(1, 0)
+        pdp_active = (
+            isinstance(info, tuple)
+            and len(info) >= 3
+            and isinstance(info[2], list)
+            and len(info[2]) > 0
+            and info[2][0] == 1
+        )
+        if pdp_active:
+            ret = dataCall.deactivate(1)
+            app_log.info("deactivated cellular PDP profile 1 (ret={})".format(ret))
+    except Exception as e:
+        app_log.warning("disable_cellular_data error: {}".format(e))
+
+
 def main():
     app_log.info("QuecPython SMS forwarder starting")
+    disable_cellular_data()
     box = CryptoBox(config.MQTT_SECRET, replay_window=config.REPLAY_WINDOW_SEC)
 
     uart = UART(UART.UART2, 115200, 8, 0, 1, 0)
